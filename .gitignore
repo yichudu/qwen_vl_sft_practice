@@ -1,0 +1,2 @@
+# 忽略所有以 . 开头的目录（如 .claude/、.vscode/、.models/）
+.*/
