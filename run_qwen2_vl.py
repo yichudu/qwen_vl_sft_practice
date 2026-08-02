@@ -8,10 +8,11 @@ import subprocess
 
 import torch
 from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
+from transformers.models.qwen2_vl.processing_qwen2_vl import Qwen2VLProcessor
 from qwen_vl_utils import process_vision_info
 
 
-def query_nvidia_smi():
+def query_nvidia_smi() -> dict[int, dict[str, float | str]]:
     """返回 {gpu_index: {'name': ..., 'total_mib': ..., 'used_mib': ..., 'proc_mib': ...}}.
     proc_mib 是当前进程在该卡上的驱动口径显存占用（即 nvidia-smi 里看到的数字）。"""
     pid = os.getpid()
@@ -65,14 +66,15 @@ def query_nvidia_smi():
     return result
 
 
-def main():
-    model_id = "/mnt/workspace/code_study_dir/qwen_vl_sft_practice/.models/Qwen2-VL-2B-Instruct"
-    device = "cuda"
+def main() -> None:
+    base_dir: str = os.path.dirname(os.path.abspath(__file__))
+    model_id: str = os.path.join(base_dir, ".models/Qwen2-VL-2B-Instruct")
+    device: str = "cuda"
     print(f"[INFO] 使用设备: {device}")
     print(f"[INFO] 加载模型: {model_id}")
 
     # 加载模型 (使用 bfloat16 节省显存)
-    model = Qwen2VLForConditionalGeneration.from_pretrained(
+    model: Qwen2VLForConditionalGeneration = Qwen2VLForConditionalGeneration.from_pretrained(
         model_id,
         torch_dtype=torch.bfloat16,
         device_map="auto",
@@ -80,14 +82,14 @@ def main():
     )
 
     # 加载 processor
-    processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+    processor: Qwen2VLProcessor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
 
     # 使用本地图片
-    image_path = "/mnt/workspace/code_study_dir/qwen_vl_sft_practice/罗小黑.jpg"
+    image_path: str = os.path.join(base_dir, "罗小黑.jpg")
     print(f"[INFO] 使用图片: {image_path}")
 
     # 构建多模态消息
-    messages = [
+    messages: list[dict[str, object]] = [
         {
             "role": "user",
             "content": [
@@ -104,7 +106,7 @@ def main():
     ]
 
     # 处理输入
-    text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    text: str = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
     image_inputs, video_inputs = process_vision_info(messages)
 
     inputs = processor(
@@ -121,7 +123,7 @@ def main():
 
     # 生成
     with torch.no_grad():
-        generated_ids = model.generate(
+        generated_ids: torch.Tensor = model.generate(
             **inputs,
             max_new_tokens=256,
             do_sample=True,
@@ -130,12 +132,12 @@ def main():
         )
 
     # 截取生成部分
-    generated_ids_trimmed = [
+    generated_ids_trimmed: list[torch.Tensor] = [
         out_ids[len(in_ids):] for in_ids, out_ids in zip(inputs.input_ids, generated_ids)
     ]
 
     # 解码
-    output_text = processor.batch_decode(
+    output_text: list[str] = processor.batch_decode(
         generated_ids_trimmed, skip_special_tokens=True, clean_up_tokenization_spaces=False
     )
 
@@ -146,18 +148,18 @@ def main():
     print("=" * 60)
 
     # 打印显存占用并保持进程不退出，方便观察
-    smi = query_nvidia_smi()
+    smi: dict[int, dict[str, float | str]] = query_nvidia_smi()
 
     print("\n[显存占用]")
     for i in range(torch.cuda.device_count()):
-        alloc = torch.cuda.memory_allocated(i) / 1024**3
-        reserved = torch.cuda.memory_reserved(i) / 1024**3
-        peak = torch.cuda.max_memory_allocated(i) / 1024**3
-        info = smi.get(i, {})
-        proc_gib = info.get("proc_mib", 0.0) / 1024
-        total_gib = info.get("total_mib", 0.0) / 1024
-        used_gib = info.get("used_mib", 0.0) / 1024
-        pct = (used_gib / total_gib * 100) if total_gib else 0.0
+        alloc: float = torch.cuda.memory_allocated(i) / 1024**3
+        reserved: float = torch.cuda.memory_reserved(i) / 1024**3
+        peak: float = torch.cuda.max_memory_allocated(i) / 1024**3
+        info: dict[str, float | str] = smi.get(i, {})
+        proc_gib: float = float(info.get("proc_mib", 0.0)) / 1024
+        total_gib: float = float(info.get("total_mib", 0.0)) / 1024
+        used_gib: float = float(info.get("used_mib", 0.0)) / 1024
+        pct: float = (used_gib / total_gib * 100) if total_gib else 0.0
 
         print(f"  GPU {i} ({torch.cuda.get_device_name(i)}):")
         print(f"    PyTorch 已分配 : {alloc:.2f} GiB")
